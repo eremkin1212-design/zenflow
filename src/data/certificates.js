@@ -43,7 +43,7 @@ export async function getCertificateRedemptions(certificateId) {
   if (!certificateId) return [];
   const { data, error } = await supabase
     .from("certificate_redemptions")
-    .select("id,amount_used,sessions_used,topup_amount,topup_method,created_at,appointments(id,date,start_time,price,clients(name),services(name))")
+    .select("id,amount_used,sessions_used,topup_amount,topup_method,created_at,appointments(id,date,start_time,price,client_id,clients(name),services(name))")
     .eq("certificate_id", certificateId)
     .order("created_at", { ascending: false });
   if (error) throw error;

@@ -1,7 +1,7 @@
 // RITENA service worker.
 // Кэширует оболочку приложения для офлайн-работы и принимает push-уведомления.
 
-const VERSION = "ritena-v7";
+const VERSION = "ritena-v8";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

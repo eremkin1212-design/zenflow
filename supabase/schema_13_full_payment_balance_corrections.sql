@@ -251,17 +251,18 @@ begin
   end if;
   v_due := p_service_total - v_used;
 
-  if p_method = 'Наличные' then
-    v_received := coalesce(p_received, v_due);
-    if v_received < v_due then
-      raise exception 'Недостаточно наличных: нужно %', v_due;
-    end if;
-    v_change := greatest(v_received - v_due, 0);
-    if p_keep_change then v_deposit := v_change; end if;
-  else
-    v_received := v_due;
-    v_change := 0;
-    v_deposit := 0;
+  if p_method not in ('Наличные','Карта') then
+    raise exception 'Неизвестный способ оплаты';
+  end if;
+  v_received := coalesce(p_received, v_due);
+  if v_received < v_due then
+    raise exception 'Получено меньше необходимой суммы: нужно % ₽', v_due;
+  end if;
+  v_change := greatest(v_received - v_due, 0);
+  -- При оплате картой излишек остаётся авансом на балансе.
+  -- Для наличных сдача попадает на баланс только при соответствующем выборе.
+  if p_method = 'Карта' or p_keep_change then
+    v_deposit := v_change;
   end if;
 
   update public.appointments

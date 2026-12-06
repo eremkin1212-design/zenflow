@@ -56,6 +56,8 @@ export default function AppointmentForm(){
  const [certificateNumberDraft,setCertificateNumberDraft]=useState("");
  const [topupMethodDraft,setTopupMethodDraft]=useState("Наличные");
  const [balanceUsedDraft,setBalanceUsedDraft]=useState("0"),[balanceDepositDraft,setBalanceDepositDraft]=useState("0");
+ const [paymentEditorError,setPaymentEditorError]=useState("");
+ const [paymentEditorStatus,setPaymentEditorStatus]=useState("");
  const [scheduleLoaded,setScheduleLoaded]=useState(false);
  const [clientPrices,setClientPrices]=useState({}),[appointmentPrice,setAppointmentPrice]=useState("0"),[priceTouched,setPriceTouched]=useState(false),[rememberPrice,setRememberPrice]=useState(false);
  const [clientBalance,setClientBalance]=useState(0),[payOpen,setPayOpen]=useState(false),[payMethod,setPayMethod]=useState("Наличные"),[cashReceived,setCashReceived]=useState(""),[useBalance,setUseBalance]=useState(true),[keepChange,setKeepChange]=useState(false);
@@ -279,29 +281,35 @@ export default function AppointmentForm(){
   setTopupMethodDraft("Наличные");
   setEditingPayment(true);
   setError("");
+  setPaymentEditorError("");
+  setPaymentEditorStatus("");
  }
  async function savePaymentMethod(){
+  if(savingPaymentMethod) return;
+  setPaymentEditorError("");
+  const fail=(message)=>{setPaymentEditorError(message);setPaymentEditorStatus("");};
   const value=paymentAmountDraft.trim();
   const amount=Number(value);
   const used=paymentMethodDraft==="Сертификат"?0:Number(balanceUsedDraft);
   const deposit=paymentMethodDraft==="Сертификат"?0:Number(balanceDepositDraft);
   if(!value||!Number.isSafeInteger(amount)||amount<0||amount>10000000){
-    setError("Укажи корректную сумму оплаты");return;
+    fail("Укажи корректную стоимость сеанса");return;
   }
   if(!["Наличные","Карта","Сертификат"].includes(paymentMethodDraft)){
-    setError("Выбери способ оплаты");return;
+    fail("Выбери способ оплаты");return;
   }
   if(!Number.isSafeInteger(used)||used<0||used>amount
     ||!Number.isSafeInteger(deposit)||deposit<0||deposit>10000000){
-    setError("Проверь сумму списания или пополнения баланса");return;
+    fail("Проверь сумму списания или пополнения баланса");return;
   }
   if(paymentMethodDraft==="Карта"&&deposit>0){
-    setError("Сдачу на баланс можно оставить только при оплате наличными");return;
+    fail("Пополнение баланса картой можно корректировать только в платеже с явным авансом");return;
   }
   if(paymentMethodDraft==="Сертификат"&&!certificateNumberDraft.trim()){
-    setError("Укажи номер сертификата или абонемента");return;
+    fail("Укажи номер сертификата или абонемента");return;
   }
-  setSavingPaymentMethod(true);setError("");
+  setSavingPaymentMethod(true);
+  setPaymentEditorStatus("Проверяем и сохраняем оплату…");
   try{
     await correctAppointmentPayment({
       appointmentId:id,serviceTotal:amount,method:paymentMethodDraft,
@@ -309,14 +317,23 @@ export default function AppointmentForm(){
       topupMethod:paymentMethodDraft==="Сертификат"?topupMethodDraft:null,
       balanceUsed:used,balanceDeposit:deposit
     });
-    const [updated,newBalance]=await Promise.all([getAppointmentPayment(id),getClientBalance(client.id)]);
-    setPayment(updated);
-    setClientBalance(newBalance);
+    setPaymentEditorStatus("Оплата сохранена. Обновляем данные…");
+    // Успешная корректировка уже зафиксирована сервером.
+    // Ошибка обновления карточки не должна показывать «Не удалось исправить оплату».
+    const [paymentResult,balanceResult]=await Promise.allSettled([
+      getAppointmentPayment(id),getClientBalance(client.id)
+    ]);
+    if(paymentResult.status==="fulfilled"&&paymentResult.value) setPayment(paymentResult.value);
+    else setPayment(prev=>({...prev,amount,method:paymentMethodDraft==="Сертификат"
+      ?`Сертификат ${certificateNumberDraft.trim().toUpperCase()}`:paymentMethodDraft}));
+    if(balanceResult.status==="fulfilled") setClientBalance(balanceResult.value);
     setAppointmentPrice(String(amount));
     setPriceTouched(true);
     setEditingPayment(false);
-  }catch(e){setError(e?.message||"Не удалось исправить оплату")}
-  finally{setSavingPaymentMethod(false)}
+    setPaymentEditorStatus("");
+  }catch(e){
+    fail(e?.message||"Не удалось сохранить оплату. Проверь интернет и повтори.");
+  }finally{setSavingPaymentMethod(false)}
  }
  async function cancel(){if(!id||!window.confirm("Отменить запись?"))return;try{await updateAppointment(id,{status:"cancelled"});navigate(`/calendar?date=${fmtDate(date)}`)}catch{setError("Не удалось отменить")}}
  function openPayment(method){const used=clientBalance>0?Math.min(clientBalance,price):0;const due=Math.max(0,price-used);setPayMethod(method);setUseBalance(clientBalance>0);setKeepChange(false);setCashReceived(String(due));setPayOpen(true);setError("")}
@@ -334,7 +351,7 @@ export default function AppointmentForm(){
   <input inputMode="numeric" value={paymentAmountDraft} onChange={e=>setPaymentAmountDraft(e.target.value.replace(/[^0-9]/g,""))} className="mt-1 w-full rounded-xl px-3 py-2.5 text-base font-mono bg-[var(--surface-alt)] border border-[var(--line)] outline-none"/>
  </label>
  <div className="text-xs text-[var(--ink-soft)] mt-3 mb-1.5">Способ оплаты</div>
- <div className="grid grid-cols-3 gap-1.5">{["Наличные","Карта","Сертификат"].map(method=><button type="button" key={method} onClick={()=>{setPaymentMethodDraft(method);if(method!=="Наличные")setBalanceDepositDraft("0");if(method==="Сертификат")setBalanceUsedDraft("0")}} disabled={savingPaymentMethod} className="rounded-xl px-1 py-2.5 text-[11px] font-medium border" style={{background:paymentMethodDraft===method?"var(--moss)":"var(--surface-alt)",color:paymentMethodDraft===method?"var(--on-accent)":"var(--ink)",borderColor:paymentMethodDraft===method?"var(--moss)":"var(--line)"}}>{method}</button>)}</div>
+ <div className="grid grid-cols-3 gap-1.5">{["Наличные","Карта","Сертификат"].map(method=><button type="button" key={method} onClick={()=>{setPaymentEditorError("");setPaymentMethodDraft(method);if(method!=="Наличные")setBalanceDepositDraft("0");if(method==="Сертификат")setBalanceUsedDraft("0")}} disabled={savingPaymentMethod} className="rounded-xl px-1 py-2.5 text-[11px] font-medium border" style={{background:paymentMethodDraft===method?"var(--moss)":"var(--surface-alt)",color:paymentMethodDraft===method?"var(--on-accent)":"var(--ink)",borderColor:paymentMethodDraft===method?"var(--moss)":"var(--line)"}}>{method}</button>)}</div>
  {paymentMethodDraft!=="Сертификат"&&<div className="mt-3 rounded-xl p-3 bg-[var(--surface-alt)]">
   <div className="text-xs font-medium mb-2">Внутренний баланс клиента</div>
   <div className="text-[11px] text-[var(--ink-soft)] mb-2">Баланс сейчас: {clientBalance.toLocaleString("ru-RU")} ₽ · старая оплата будет пересчитана автоматически</div>
@@ -348,13 +365,13 @@ export default function AppointmentForm(){
  </div>}
  {paymentMethodDraft==="Сертификат"&&<div className="mt-3">
   <label className="block text-xs text-[var(--ink-soft)]">Номер сертификата или абонемента
-   <input value={certificateNumberDraft} onChange={e=>setCertificateNumberDraft(e.target.value.toUpperCase())} placeholder="RT-000001" autoCapitalize="characters" className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm font-mono bg-[var(--surface-alt)] border border-[var(--line)] outline-none"/>
+   <input value={certificateNumberDraft} onChange={e=>{setCertificateNumberDraft(e.target.value.toUpperCase());setPaymentEditorError("")}} placeholder="RT-000001" autoCapitalize="characters" className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm font-mono bg-[var(--surface-alt)] border border-[var(--line)] outline-none"/>
   </label>
   <div className="text-xs text-[var(--ink-soft)] mt-3 mb-1">Если денег на сертификате не хватит, способ доплаты</div>
   <div className="grid grid-cols-2 gap-2">{["Наличные","Карта"].map(method=><button type="button" key={method} onClick={()=>setTopupMethodDraft(method)} disabled={savingPaymentMethod} className="rounded-xl py-2 text-xs border" style={{background:topupMethodDraft===method?"var(--moss)":"var(--surface-alt)",color:topupMethodDraft===method?"var(--on-accent)":"var(--ink)",borderColor:topupMethodDraft===method?"var(--moss)":"var(--line)"}}>{method}</button>)}</div>
  </div>}
- <div className="text-xs mt-3 text-[var(--ink-soft)]">Изменение пересчитает сумму, списания и сдачу на балансе клиента. Предыдущие движения сохраняются в истории с корректировкой разницы. Сертификат будет списан или восстановлен без двойного начисления.</div>
- <div className="mt-3 flex gap-2"><button type="button" disabled={savingPaymentMethod} onClick={()=>setEditingPayment(false)} className="flex-1 rounded-xl py-2.5 text-xs bg-[var(--surface-alt)]">Отмена</button><button type="button" disabled={savingPaymentMethod} onClick={savePaymentMethod} className="flex-1 rounded-xl py-2.5 text-xs font-medium bg-[var(--moss)] text-[var(--on-accent)]" style={{opacity:savingPaymentMethod?.5:1}}>{savingPaymentMethod?"Сохраняем…":"Сохранить"}</button></div>
+ <div className="text-xs mt-3 text-[var(--ink-soft)]">Изменение пересчитает сумму, списания и сдачу на балансе клиента. Предыдущие движения сохраняются в истории с корректировкой разницы. Сертификат будет списан или восстановлен без двойного начисления.</div>{paymentEditorError&&<div role="alert" className="mt-3 rounded-xl p-3 bg-[var(--clay-soft)] text-sm text-[var(--clay)]">{paymentEditorError}</div>}{paymentEditorStatus&&<div role="status" className="mt-3 text-xs font-medium text-[var(--moss)]">{paymentEditorStatus}</div>}
+ <div className="mt-3 flex gap-2"><button type="button" disabled={savingPaymentMethod} onClick={()=>{setEditingPayment(false);setPaymentEditorError("");setPaymentEditorStatus("")}} className="flex-1 rounded-xl py-2.5 text-xs bg-[var(--surface-alt)]">Отмена</button><button type="button" disabled={savingPaymentMethod} onClick={savePaymentMethod} className="flex-1 rounded-xl py-2.5 text-xs font-medium bg-[var(--moss)] text-[var(--on-accent)]" style={{opacity:savingPaymentMethod?.5:1}}>{savingPaymentMethod?"Сохраняем…":"Сохранить"}</button></div>
  </div>}<div className="mt-2 pt-2 border-t border-[var(--line)]"><div className="text-xs font-medium mb-1">Услуги</div><div className="text-xs text-[var(--ink-soft)]">{serviceNames.length ? serviceNames.join(" · ") : "Услуги не найдены"}</div><div className="text-xs mt-1 text-[var(--ink-soft)]">{selectedServices.length} {selectedServices.length===1?"услуга":"услуг"} · {duration} мин</div></div><div className="text-xs mt-2 text-[var(--ink-soft)]">Оплата сохраняется даже при изменении даты, времени или состава услуг.</div></div>}
   <div className="mx-5 mt-5"><div className="text-sm font-medium mb-2 text-[var(--ink-soft)]">Клиент</div>{client?<div className="rounded-2xl p-3.5 flex justify-between bg-[var(--moss-soft)]"><div className="text-sm font-medium">{client.name}<div className="mt-1 text-xs text-[var(--ink-soft)]">Баланс: {clientBalance.toLocaleString("ru-RU")} ₽</div><div className="mt-1.5"><HighlightsBanner text={clients.find((c) => c.id === client.id)?.highlights} compact /></div></div><button onClick={()=>setClient(null)} className="text-xs text-[var(--moss)]">Изменить</button></div>:<><div className="flex items-center gap-2 rounded-2xl px-3.5 py-2.5 bg-[var(--surface)] border border-[var(--line)]"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Поиск клиента" className="flex-1 bg-transparent outline-none text-sm"/></div><div className="flex gap-2 mt-2 overflow-x-auto">{filtered.map(c=><button key={c.id} onClick={()=>setClient({id:c.id,name:c.name})} className="shrink-0 rounded-full px-3 py-2 text-sm bg-[var(--surface-alt)]">{c.name}</button>)}<button onClick={()=>setQuick(true)} className="shrink-0 rounded-full px-3 py-2 text-sm border border-dashed border-[var(--line)]"><Plus size={14} className="inline"/> Новый</button></div>{quick&&<div className="mt-2 rounded-2xl p-3 bg-[var(--surface)] border border-[var(--line)]">{canPickPhoneContact()&&<button type="button" onClick={pickQuickContact} disabled={pickingQuickContact} className="w-full rounded-xl p-2.5 mb-2 flex items-center justify-center gap-2 bg-[var(--moss-soft)] text-sm font-medium" style={{opacity:pickingQuickContact?.6:1}}><UserPlus size={15}/>{pickingQuickContact?"Открываем контакты…":"Выбрать из контактов"}</button>}<input value={quickName} onChange={e=>setQuickName(e.target.value)} placeholder="Имя" className="w-full rounded-xl p-2 mb-2 bg-[var(--surface-alt)] outline-none"/><input value={quickPhone} onChange={e=>setQuickPhone(e.target.value)} placeholder="Телефон" className="w-full rounded-xl p-2 mb-2 bg-[var(--surface-alt)] outline-none"/><div className="flex gap-2"><button onClick={()=>setQuick(false)} className="flex-1 rounded-full py-2 bg-[var(--surface-alt)]">Отмена</button><button onClick={addQuick} disabled={pickingQuickContact} className="flex-1 rounded-full py-2 bg-[var(--moss)] text-[var(--on-accent)]" style={{opacity:pickingQuickContact?.6:1}}>Сохранить</button></div></div>}</>}</div>
   <div className="mx-5 mt-5"><div className="text-sm font-medium mb-2 text-[var(--ink-soft)]">Услуги <span className="text-xs">· можно выбрать несколько</span></div>{services.length > 6 && <div className="flex items-center gap-2 rounded-2xl px-3 py-2 mb-2.5 bg-[var(--surface)] border border-[var(--line)]"><Search size={15} className="text-[var(--ink-soft)]" /><input value={serviceQuery} onChange={(e) => setServiceQuery(e.target.value)} placeholder="Поиск услуги" className="flex-1 bg-transparent outline-none text-sm" />{serviceQuery && <button onClick={() => setServiceQuery("")} aria-label="Очистить" className="p-1"><X size={14} className="text-[var(--ink-soft)]" /></button>}</div>}<div className="grid grid-cols-2 gap-2.5">{visibleServices.map(s=>{const active=selectedServices.some(x=>x.id===s.id);return <button key={s.id} onClick={()=>toggleService(s)} className="rounded-2xl p-3 text-left border" style={{background:active?`${s.color}26`:"var(--surface)",borderColor:active?s.color:"var(--line)"}}><span className="w-2.5 h-2.5 rounded-full inline-block" style={{background:s.color}}/><div className="text-sm font-medium mt-1">{s.name}</div><div className="text-xs text-[var(--ink-soft)]">{s.duration} мин · {s.price.toLocaleString("ru-RU")} ₽</div>{active&&<div className="text-[11px] mt-1 text-[var(--moss)]">Выбрано</div>}</button>})}</div>{selectedServices.length>0&&<div className="rounded-2xl p-3 mt-3 bg-[var(--surface-alt)] text-sm flex justify-between"><span>{selectedServices.length} услуг · {duration} мин</span><b>{price.toLocaleString("ru-RU")} ₽</b></div>}</div>

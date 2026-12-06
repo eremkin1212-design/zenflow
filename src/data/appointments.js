@@ -288,11 +288,8 @@ export async function completeAppointment(appointment,method,options={}){
   const balance=clientId?Math.max(0,await getClientBalance(clientId)):0;
   const balanceUsed=Math.min(balance,serviceTotal);
   const dueAfterBalance=Math.max(0,serviceTotal-balanceUsed);
-  const received=methodName==="Наличные"
-    ? Math.max(0,Math.round(Number(options?.received ?? dueAfterBalance)||0))
-    : dueAfterBalance;
-
-  if(methodName==="Наличные"&&received<dueAfterBalance){
+  const received=Math.max(0,Math.round(Number(options?.received ?? dueAfterBalance)||0));
+  if(received<dueAfterBalance){
     throw new Error(`Не хватает ${(dueAfterBalance-received).toLocaleString("ru-RU")} ₽`);
   }
 
@@ -302,7 +299,7 @@ export async function completeAppointment(appointment,method,options={}){
       method:methodName,
       received,
       useBalance:true,
-      keepChange:methodName==="Наличные"&&received>dueAfterBalance,
+      keepChange:received>dueAfterBalance,
       serviceTotal,
     }
   );

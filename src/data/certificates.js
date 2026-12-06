@@ -91,6 +91,24 @@ export async function createCertificate({
   return data;
 }
 
+export async function setCertificateClient(certificateId, clientId) {
+  if (!certificateId) throw new Error("Сертификат не найден");
+  const targetClientId = clientId === null || clientId === "" ? null : Number(clientId);
+  if (targetClientId !== null && (!Number.isSafeInteger(targetClientId) || targetClientId <= 0)) {
+    throw new Error("Выбери клиента из списка");
+  }
+  // Меняем только владельца-получателя; сумма, сеансы, стоимость продажи
+  // и история списаний остаются без изменений.
+  const { data, error } = await supabase
+    .from("certificates")
+    .update({ client_id: targetClientId, updated_at: new Date().toISOString() })
+    .eq("id", certificateId)
+    .select(SELECT)
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 export async function cancelCertificate(id) {
   const { data, error } = await supabase
     .from("certificates")

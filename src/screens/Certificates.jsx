@@ -8,6 +8,7 @@ import {
   createCertificate,
   getCertificateRedemptions,
   getCertificates,
+  setCertificateClient,
 } from "../data/certificates";
 import { getClients } from "../data/clients";
 import { getServices } from "../data/services";
@@ -56,6 +57,11 @@ export default function Certificates() {
   const [selected, setSelected] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [editingClient, setEditingClient] = useState(false);
+  const [linkedClientId, setLinkedClientId] = useState("");
+  const [savingClient, setSavingClient] = useState(false);
+  const [clientEditError, setClientEditError] = useState("");
+
   const [draft, setDraft] = useState({
     kind: "amount",
     clientId: "",
@@ -119,6 +125,9 @@ export default function Certificates() {
 
   async function openDetails(certificate) {
     setSelected(certificate);
+    setLinkedClientId(certificate.client_id ? String(certificate.client_id) : "");
+    setEditingClient(false);
+    setClientEditError("");
     setHistory([]);
     setHistoryLoading(true);
     try {
@@ -127,6 +136,30 @@ export default function Certificates() {
       setHistory([]);
     } finally {
       setHistoryLoading(false);
+    }
+  }
+
+  async function handleClientSave() {
+    if (!selected || savingClient) return;
+    const targetId = linkedClientId ? Number(linkedClientId) : null;
+    const otherClientUses = history.filter((entry) => {
+      const usedBy = entry.appointments?.client_id;
+      return usedBy && (targetId === null || Number(usedBy) !== targetId);
+    });
+    if (otherClientUses.length && !window.confirm(
+      "Сертификат ранее использовался другим клиентом. История списаний останется прежней. Изменить привязку?"
+    )) return;
+    setSavingClient(true);
+    setClientEditError("");
+    try {
+      const updated = await setCertificateClient(selected.id, targetId);
+      setCertificates((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      setSelected(updated);
+      setEditingClient(false);
+    } catch (error) {
+      setClientEditError(error?.message || "Не удалось изменить привязку");
+    } finally {
+      setSavingClient(false);
     }
   }
 
@@ -310,7 +343,49 @@ export default function Certificates() {
 
               {selected.services?.name && <div className="mt-3 text-sm">Услуга: <b>{selected.services.name}</b></div>}
               {selected.sale_price > 0 && <div className="mt-1 text-sm">Продажа: <b>{money(selected.sale_price)} ₽</b> · {selected.sale_method || "Наличные"}</div>}
-              {selected.clients?.name && <div className="mt-1 text-sm">Клиент: <b>{selected.clients.name}</b></div>}
+              <div className="mt-3 rounded-xl p-3 bg-[var(--surface-alt)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm">Клиент: <b>{selected.clients?.name || "Не привязан"}</b></div>
+                  {!editingClient && (
+                    <button type="button" onClick={() => {
+                      setLinkedClientId(selected.client_id ? String(selected.client_id) : "");
+                      setEditingClient(true);
+                      setClientEditError("");
+                    }} className="text-xs font-medium text-[var(--moss)] underline underline-offset-2">
+                      {selected.client_id ? "Изменить" : "Привязать"}
+                    </button>
+                  )}
+                </div>
+                {editingClient && (
+                  <div className="mt-3">
+                    <label className="block text-xs text-[var(--ink-soft)]">
+                      Привязка сертификата к клиенту
+                      <select value={linkedClientId} onChange={(e) => {
+                        setLinkedClientId(e.target.value);
+                        setClientEditError("");
+                      }} disabled={savingClient} className="mt-1.5 w-full rounded-xl p-3 text-sm bg-[var(--surface)] border border-[var(--line)] outline-none">
+                        <option value="">Без привязки · предъявителю</option>
+                        {clients.map((client) => (
+                          <option key={client.id} value={client.id}>{client.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="text-[11px] mt-2 text-[var(--ink-soft)]">
+                      Номер, остаток и история использования не изменятся.
+                    </div>
+                    {clientEditError && <div role="alert" className="mt-2 text-xs text-[var(--clay)]">{clientEditError}</div>}
+                    <div className="grid grid-cols-2 gap-2 mt-3">
+                      <button type="button" disabled={savingClient} onClick={() => {
+                        setEditingClient(false);
+                        setClientEditError("");
+                      }} className="rounded-full py-2.5 text-xs bg-[var(--surface)] border border-[var(--line)]">Отмена</button>
+                      <button type="button" disabled={savingClient || linkedClientId === String(selected.client_id || "")} onClick={handleClientSave} className="rounded-full py-2.5 text-xs font-medium bg-[var(--moss)] text-[var(--on-accent)]" style={{opacity:savingClient ? .6:1}}>
+                        {savingClient ? "Сохраняем…" : "Сохранить"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
               {selected.note && <div className="mt-3 rounded-xl p-3 text-sm bg-[var(--surface-alt)]">{selected.note}</div>}
 
               <div className="mt-5 text-sm font-medium">История использования</div>

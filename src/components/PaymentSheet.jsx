@@ -96,15 +96,19 @@ export default function PaymentSheet({
       window.alert(customPrice ? "Укажи сумму оплаты." : "Укажи стоимость услуги.");
       return;
     }
-    if (!customPrice && method === "Наличные" && received === null) {
-      window.alert("Укажи, сколько получено наличными.");
+    if (received === null) {
+      window.alert("Укажи, сколько получено от клиента.");
+      return;
+    }
+    if (received < serviceTotal) {
+      window.alert(`Получено меньше стоимости сеанса на ${money(serviceTotal - received)} ₽.`);
       return;
     }
     setBusy(true);
     try {
       await onPay(method, {
         serviceTotal,
-        received: customPrice ? serviceTotal : method === "Наличные" ? received : serviceTotal,
+        received,
         discount,
         rememberPrice: customPrice && rememberPrice,
       });
@@ -301,7 +305,7 @@ export default function PaymentSheet({
 
       {customPrice && (
         <div className="mt-3">
-          <div className="text-xs font-medium text-[var(--ink-soft)]">Сумма оплаты</div>
+          <div className="text-xs font-medium text-[var(--ink-soft)]">Стоимость услуги</div>
           <div className="flex items-center gap-2 mt-1.5">
             <input
               type="text"
@@ -352,8 +356,8 @@ export default function PaymentSheet({
         </div>
       )}
 
-      {!customPrice && <div className="mt-3">
-        <div className="text-xs font-medium text-[var(--ink-soft)]">Получено наличными</div>
+      <div className="mt-3">
+        <div className="text-xs font-medium text-[var(--ink-soft)]">Получено от клиента — наличными или картой</div>
         <div className="flex items-center gap-2 mt-1.5">
           <input
             type="text"
@@ -366,8 +370,13 @@ export default function PaymentSheet({
           />
           <span className="text-base font-mono">₽</span>
         </div>
-        <div className="text-[11px] mt-1 text-[var(--ink-soft)]">Нужно только для наличных, если клиент дал сумму больше стоимости.</div>
-      </div>}
+        <div className="text-[11px] mt-1 text-[var(--ink-soft)]">Если получено больше стоимости, разница будет зачислена на баланс клиента. Для оплаты картой — автоматически.</div>
+        {received !== null && serviceTotal !== null && received > serviceTotal && (
+          <div className="mt-2 rounded-xl p-2.5 bg-[var(--moss-soft)] text-xs text-[var(--moss)]">
+            За сеанс {money(serviceTotal)} ₽ · на баланс клиента +{money(received - serviceTotal)} ₽
+          </div>
+        )}
+      </div>
 
       <div className="flex gap-2 mt-3">
         <button

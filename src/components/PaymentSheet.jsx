@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, Gift, Search, X } from "lucide-react";
 import { certificateDisplayStatus, getCertificateByNumber, normalizeCertificateNumber } from "../data/certificates";
+import { getClientBalance } from "../data/clientBalance";
 
 const DISCOUNTS = [0, 5, 10, 15, 20, 30, 50];
 
@@ -51,10 +52,25 @@ export default function PaymentSheet({
   const certificateDue = certificate && serviceTotal !== null && certificate.kind === "amount"
     ? Math.max(0, serviceTotal - Number(certificate.remaining_amount || 0))
     : 0;
+  const [clientBalance, setClientBalance] = useState(0);
+  const balanceUsed = Math.min(Math.max(0, clientBalance), serviceTotal || 0);
+  const amountDue = Math.max(0, (serviceTotal || 0) - balanceUsed);
 
   useEffect(() => {
-    if (!receivedTouched) setReceivedInput(serviceTotalInput);
-  }, [serviceTotalInput, receivedTouched]);
+    let active = true;
+    if (!appointmentClientId) {
+      setClientBalance(0);
+      return () => { active = false; };
+    }
+    getClientBalance(appointmentClientId)
+      .then((value) => { if (active) setClientBalance(Math.max(0, Number(value) || 0)); })
+      .catch(() => { if (active) setClientBalance(0); });
+    return () => { active = false; };
+  }, [appointmentClientId]);
+
+  useEffect(() => {
+    if (!receivedTouched) setReceivedInput(String(amountDue));
+  }, [amountDue, receivedTouched]);
 
   useEffect(() => {
     setCertificate(null);
@@ -100,8 +116,8 @@ export default function PaymentSheet({
       window.alert("Укажи, сколько получено от клиента.");
       return;
     }
-    if (received < serviceTotal) {
-      window.alert(`Получено меньше стоимости сеанса на ${money(serviceTotal - received)} ₽.`);
+    if (received < amountDue) {
+      window.alert(`После списания с баланса не хватает ${money(amountDue - received)} ₽.`);
       return;
     }
     setBusy(true);
@@ -281,13 +297,19 @@ export default function PaymentSheet({
       <div className="flex items-center justify-between">
         <div>
           <div className="text-xs text-[var(--ink-soft)]">Оплата</div>
-          <div className="text-sm font-medium mt-0.5">Стоимость {full.toLocaleString("ru-RU")} ₽</div>
+          <div className="text-sm font-medium mt-0.5">Стоимость услуги {full.toLocaleString("ru-RU")} ₽</div>
         </div>
         {onClose && (
           <button onClick={onClose} aria-label="Закрыть" className="rounded-full p-1 bg-[var(--surface-alt)]">
             <X size={13} />
           </button>
         )}
+      </div>
+
+      <div className="mt-3 rounded-xl p-3 bg-[var(--surface-alt)] text-xs">
+        <div className="flex justify-between"><span>Баланс клиента</span><b>{money(clientBalance)} ₽</b></div>
+        <div className="flex justify-between mt-1 text-[var(--moss)]"><span>Списать с баланса</span><b>−{money(balanceUsed)} ₽</b></div>
+        <div className="flex justify-between mt-1.5 pt-1.5 border-t border-[var(--line)] font-medium"><span>Осталось оплатить</span><b>{money(amountDue)} ₽</b></div>
       </div>
 
       <label className="mt-3 flex items-start gap-2.5 cursor-pointer rounded-xl p-2.5 bg-[var(--surface-alt)]">
@@ -370,10 +392,10 @@ export default function PaymentSheet({
           />
           <span className="text-base font-mono">₽</span>
         </div>
-        <div className="text-[11px] mt-1 text-[var(--ink-soft)]">Если получено больше стоимости, разница будет зачислена на баланс клиента. Для оплаты картой — автоматически.</div>
-        {received !== null && serviceTotal !== null && received > serviceTotal && (
+        <div className="text-[11px] mt-1 text-[var(--ink-soft)]">Сумма сравнивается с остатком после списания баланса. Излишек автоматически зачислится клиенту.</div>
+        {received !== null && serviceTotal !== null && received > amountDue && (
           <div className="mt-2 rounded-xl p-2.5 bg-[var(--moss-soft)] text-xs text-[var(--moss)]">
-            За сеанс {money(serviceTotal)} ₽ · на баланс клиента +{money(received - serviceTotal)} ₽
+            Услуга {money(serviceTotal)} ₽ · с баланса {money(balanceUsed)} ₽ · наличными {money(amountDue)} ₽ · сдача на баланс +{money(received - amountDue)} ₽
           </div>
         )}
       </div>

@@ -114,7 +114,7 @@ export default function AppointmentForm(){
       if(p){setBalanceUsedDraft(String(p.balance_used||0));setBalanceDepositDraft(String(p.balance_deposit||0));}
       if(as?.length)setSelectedServices(as.map(x=>({id:x.service_id,duration:x.duration,price:Number(x.price??x.services?.price??0),basePrice:Number(x.services?.price??x.price??0),name:x.services?.name,color:x.services?.color})));
       else if(a.services)setSelectedServices([{...a.services,price:Number(a.price??a.services.price??0),basePrice:Number(a.services.price??a.price??0)}]);
-      setAppointmentPrice(String(Number(a.price||0)));
+      setAppointmentPrice(String(Number(p?.amount ?? a.full_price ?? a.price ?? 0)));
       setPriceTouched(true);
     }else{
       const qd=params.get("date"),qt=params.get("time");
